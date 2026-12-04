@@ -1,4 +1,6 @@
-import { MicOff, UserPlus, VideoOff } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import { Loader2, MicOff, UserPlus, VideoOff } from 'lucide-react';
+import { type EstadoPar } from '../hooks/useWebRtcMesh';
 import { type StudentProfile } from '../services/authApi';
 import { type Participante } from '../services/realtime';
 import { resolveAvatarEmoji } from './AvatarPicker';
@@ -10,10 +12,18 @@ export interface MemberGridProps {
   /** Participantes reales que envía el servidor (`sala:participantes`). */
   participantes?: Participante[];
   visible?: boolean;
+  /** Tu cámara y micrófono (US-12). */
+  streamPropio?: MediaStream | null;
+  microfonoPropio?: boolean;
+  camaraPropia?: boolean;
+  /** Video y audio de los demás, por socketId. */
+  streams?: Record<string, MediaStream>;
+  estadosVideo?: Record<string, EstadoPar>;
 }
 
 interface Ficha {
   clave: string;
+  socketId: string | null;
   uid: string;
   username: string;
   avatar: string | null | undefined;
@@ -57,6 +67,7 @@ export function armarFichas(
   const miUid = currentUser?.uid ?? '';
   const propia: Ficha = {
     clave: `yo-${miUid || 'local'}`,
+    socketId: null,
     uid: miUid,
     username: currentUser?.username || 'estudiante',
     avatar: currentUser?.avatar,
@@ -79,6 +90,7 @@ export function armarFichas(
     vistos.add(p.uid);
     otras.push({
       clave: p.socketId,
+      socketId: p.socketId,
       uid: p.uid,
       username: p.username,
       avatar: null,
@@ -92,18 +104,47 @@ export function armarFichas(
   return [propia, ...otras];
 }
 
-/** Cuadrícula de participantes reales de la sala (SDECG6-52). */
+/** Video (y audio) de una persona. Se oculta cuando la cámara está apagada, pero el audio sigue. */
+function VideoDe({ stream, propio, verVideo, nombre }: { stream: MediaStream; propio: boolean; verVideo: boolean; nombre: string }) {
+  const ref = useRef<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (el.srcObject !== stream) el.srcObject = stream;
+    void el.play?.()?.catch?.(() => undefined);
+  }, [stream]);
+  return (
+    <video
+      ref={ref}
+      autoPlay
+      playsInline
+      muted={propio}
+      aria-label={propio ? 'Tu video' : `Video de @${nombre}`}
+      hidden={!verVideo}
+      className={`absolute inset-0 w-full h-full object-cover bg-black ${propio ? '-scale-x-100' : ''}`}
+    />
+  );
+}
+
+/** Cuadrícula de participantes reales de la sala (SDECG6-52) con su video (US-09, US-12). */
 export function MemberGrid({
   currentUser,
   anfitrionUid,
   participantes = [],
   visible = true,
+  streamPropio = null,
+  microfonoPropio,
+  camaraPropia,
+  streams = {},
+  estadosVideo = {},
 }: MemberGridProps) {
   if (!visible) {
     return null;
   }
 
   const fichas = armarFichas(currentUser, participantes);
+  if (microfonoPropio !== undefined) fichas[0].microfono = microfonoPropio;
+  if (camaraPropia !== undefined) fichas[0].camara = camaraPropia;
   const solo = fichas.length === 1;
   const columnas =
     fichas.length >= 5 ? 'sm:grid-cols-2 lg:grid-cols-3' : solo ? '' : 'sm:grid-cols-2';
@@ -118,6 +159,10 @@ export function MemberGrid({
       >
         {fichas.map((ficha) => {
           const esAnfitrion = Boolean(anfitrionUid && ficha.uid === anfitrionUid);
+          const stream = ficha.esYo ? streamPropio : ficha.socketId ? streams[ficha.socketId] : undefined;
+          const hayVideo = Boolean(stream && stream.getVideoTracks().length > 0);
+          const verVideo = ficha.camara && hayVideo;
+          const estadoVideo = ficha.socketId ? estadosVideo[ficha.socketId] : undefined;
           return (
             <li
               key={ficha.clave}
@@ -126,7 +171,21 @@ export function MemberGrid({
                 ficha.esYo ? 'border-[#7dd3fc]' : 'border-white/25'
               }`}
             >
-              <Avatar ficha={ficha} />
+              {stream && (
+                <VideoDe stream={stream} propio={ficha.esYo} verVideo={verVideo} nombre={ficha.username} />
+              )}
+              {!verVideo && <Avatar ficha={ficha} />}
+              {!ficha.esYo && estadoVideo === 'conectando' && ficha.camara && !hayVideo && (
+                <span className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#e2e8f0] px-2.5 py-1 rounded-full bg-[#0b1220]/80">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                  Conectando video…
+                </span>
+              )}
+              {!ficha.esYo && estadoVideo === 'fallo' && (
+                <span className="mt-3 text-xs font-semibold text-[#fecaca] px-2.5 py-1 rounded-full bg-[#450a0a]/85">
+                  No se pudo conectar el video
+                </span>
+              )}
 
               <div className="absolute inset-x-2.5 bottom-2.5 px-3 py-1.5 rounded-[10px] bg-[#080d18]/90 border border-white/20 flex items-center justify-between gap-2 text-[13px] text-[#f8fafc]">
                 <span className="inline-flex items-center gap-2 min-w-0">
