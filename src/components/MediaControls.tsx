@@ -44,6 +44,9 @@ export function MediaControls({ media, silenciarDemas = false, onAlternarSilenci
     'min-h-[44px] px-4 rounded-xl border text-sm font-bold inline-flex items-center gap-2 active:scale-[0.96] transition-[transform,background-color] duration-150 motion-reduce:transition-none motion-reduce:active:scale-100 disabled:opacity-50 disabled:cursor-not-allowed';
   const encendido = 'border-white/25 bg-[#1e293b]/90 text-[#f8fafc] hover:bg-[#334155]';
   const apagado = 'border-[#fca5a5] bg-[#7f1d1d]/85 text-[#fef2f2] hover:bg-[#991b1b]';
+  // Mismo ancho prendido y apagado: el texto cambia («Micrófono» / «Micrófono apagado»)
+  // y sin esto los botones se corrían bajo el puntero. En celular se deja libre para que quepan.
+  const anchoFijo = 'sm:min-w-[11.75rem] justify-center';
 
   return (
     <div className="w-full max-w-[780px] mx-auto space-y-3">
@@ -93,7 +96,7 @@ export function MediaControls({ media, silenciarDemas = false, onAlternarSilenci
               onClick={media.alternarMicrofono}
               disabled={!media.tieneMicrofono}
               aria-pressed={media.microfono}
-              className={`${base} ${media.microfono ? encendido : apagado}`}
+              className={`${base} ${anchoFijo} ${media.microfono ? encendido : apagado}`}
             >
               {media.microfono ? (
                 <Mic className="w-4 h-4" aria-hidden="true" />
@@ -107,7 +110,7 @@ export function MediaControls({ media, silenciarDemas = false, onAlternarSilenci
               onClick={media.alternarCamara}
               disabled={!media.tieneCamara}
               aria-pressed={media.camara}
-              className={`${base} ${media.camara ? encendido : apagado}`}
+              className={`${base} ${anchoFijo} ${media.camara ? encendido : apagado}`}
             >
               {media.camara ? (
                 <Video className="w-4 h-4" aria-hidden="true" />

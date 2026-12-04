@@ -167,6 +167,29 @@ describe('Sprint 4 · Video y audio en la sala (US-09, US-12)', () => {
     );
   });
 
+  it('apagar la cámara la suelta del todo y al prenderla se pide otra vez', async () => {
+    permitirCamara();
+    renderConTiempoReal('/salas/ABCD1234');
+    await screen.findByLabelText(/^Tu video/);
+    const videoInicial = pistasEntregadas.find((p) => p.kind === 'video')!;
+    const audio = pistasEntregadas.find((p) => p.kind === 'audio')!;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cámara' }));
+    expect(videoInicial.readyState).toBe('ended');
+    expect(audio.readyState).toBe('live');
+
+    const videoNuevo = new PistaFalsa('video');
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockResolvedValueOnce(
+      new StreamFalso([videoNuevo]) as unknown as MediaStream
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Cámara apagada' }));
+
+    expect(await screen.findByRole('button', { name: 'Cámara' })).toHaveAttribute('aria-pressed', 'true');
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenLastCalledWith({ video: expect.any(Object) });
+    expect(videoNuevo.readyState).toBe('live');
+    expect(audio.readyState).toBe('live');
+  });
+
   it('si niegas el permiso explica cómo habilitarlo y puedes seguir usando el chat', async () => {
     negarCamara();
     renderConTiempoReal('/salas/ABCD1234');

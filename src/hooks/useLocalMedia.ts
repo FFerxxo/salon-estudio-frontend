@@ -47,12 +47,15 @@ function clasificarError(err: unknown): EstadoMedia {
   return 'error';
 }
 
+/** Tamaño de video que se pide a la cámara (también al volver a prenderla). */
+const VIDEO_IDEAL: MediaTrackConstraints = { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: 'user' };
+
 async function obtenerStream(): Promise<MediaStream> {
   const md = navigator.mediaDevices;
   try {
     return await md.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true },
-      video: { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: 'user' },
+      video: VIDEO_IDEAL,
     });
   } catch (err) {
     // Si falta la cámara o el micrófono, se intenta con lo que haya.
@@ -72,6 +75,8 @@ export function useLocalMedia(activo: boolean): UseLocalMediaResult {
   const [camara, setCamara] = useState(false);
   const streamRef = useRef<MediaStream | null>(null);
   const vivoRef = useRef(true);
+  /** Hay una petición de cámara en curso (evita pedirla dos veces con doble clic). */
+  const pidiendoCamaraRef = useRef(false);
 
   const detener = useCallback(() => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -125,11 +130,43 @@ export function useLocalMedia(activo: boolean): UseLocalMediaResult {
   }, []);
 
   const alternarCamara = useCallback(() => {
-    const pistas = streamRef.current?.getVideoTracks() ?? [];
-    if (pistas.length === 0) return;
-    const encender = !pistas[0].enabled;
-    pistas.forEach((t) => (t.enabled = encender));
-    setCamara(encender);
+    const actual = streamRef.current;
+    const pistas = actual?.getVideoTracks() ?? [];
+    if (!actual || pistas.length === 0 || pidiendoCamaraRef.current) return;
+    const encendida = pistas.some((t) => t.enabled && t.readyState === 'live');
+
+    if (encendida) {
+      // Apagar de verdad: se suelta la cámara para que el navegador y el equipo
+      // dejen de usarla (se apaga la luz de la cámara). Los demás ven el avatar
+      // porque la presencia avisa camara: false.
+      pistas.forEach((t) => {
+        t.enabled = false;
+        t.stop();
+      });
+      setCamara(false);
+      return;
+    }
+
+    // Prender otra vez: se pide solo el video y se junta con el audio que ya había.
+    pidiendoCamaraRef.current = true;
+    void (async () => {
+      try {
+        const nuevo = await navigator.mediaDevices.getUserMedia({ video: VIDEO_IDEAL });
+        const pista = nuevo.getVideoTracks()[0];
+        if (!vivoRef.current || streamRef.current !== actual || !pista) {
+          nuevo.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        const combinado = new MediaStream([...actual.getAudioTracks(), pista]);
+        streamRef.current = combinado;
+        setStream(combinado);
+        setCamara(true);
+      } catch (err) {
+        if (vivoRef.current) setEstado(clasificarError(err));
+      } finally {
+        pidiendoCamaraRef.current = false;
+      }
+    })();
   }, []);
 
   return {
