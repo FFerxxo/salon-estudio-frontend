@@ -34,11 +34,21 @@ export class MockRealtimeConnection implements RealtimeConnection {
   readonly mensajes = new Map<string, Mensaje[]>();
   readonly participantes = new Map<string, Participante[]>();
   private contador = 0;
+  /** Eventos enviados sin respuesta (señalización WebRTC). */
+  readonly emitidos: { event: string; data: unknown }[] = [];
 
   constructor(
     private usuario: MockUsuario = { uid: 'u-mock', username: 'estudiante' },
     private opciones: { conectarAlInstante?: boolean; anfitrionUid?: string } = {}
   ) {}
+
+  get id(): string | undefined {
+    return this.connected ? this.yo().socketId : undefined;
+  }
+
+  emit(event: string, data: unknown) {
+    this.emitidos.push({ event, data });
+  }
 
   on(event: string, handler: Handler) {
     if (!this.handlers.has(event)) this.handlers.set(event, new Set());

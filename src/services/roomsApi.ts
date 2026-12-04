@@ -291,3 +291,21 @@ export async function deleteRoom(idToken: string, roomId: string): Promise<void>
     await throwRoomResponseError(response, 'No pudimos eliminar la sala. Intenta de nuevo.');
   }
 }
+
+/**
+ * Servidores STUN/TURN para el video (TS-03) vía GET /api/rtc/ice-servers.
+ * Si falla o no hay servidor (modo de prueba), devuelve `null` y se usan los de respaldo.
+ */
+export async function getIceServers(idToken: string): Promise<RTCIceServer[] | null> {
+  if (isMocksEnabled()) return null;
+  try {
+    const response = await fetch(`${getApiBaseUrl()}/api/rtc/ice-servers`, {
+      headers: { Authorization: `Bearer ${idToken}` },
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { iceServers?: RTCIceServer[] };
+    return Array.isArray(data.iceServers) && data.iceServers.length > 0 ? data.iceServers : null;
+  } catch {
+    return null;
+  }
+}
