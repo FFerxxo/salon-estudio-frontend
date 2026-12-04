@@ -1094,7 +1094,7 @@ describe('Salas propias, gestión US-07 y ambiente sonoro', () => {
       expect(volumeBtn).toHaveFocus();
 
       // Copiar ID en RoomBar
-      await user.click(screen.getByRole('button', { name: /Copiar ID de la sala sala-alpha/i }));
+      await user.click(screen.getByRole('button', { name: /Copiar ID sala-alpha/i }));
       expect(writeTextSpy).toHaveBeenCalledWith('sala-alpha');
       expect(await screen.findByText('ID copiado')).toBeInTheDocument();
       await waitFor(() => {
@@ -1179,7 +1179,7 @@ describe('Salas propias, gestión US-07 y ambiente sonoro', () => {
         renderAuthenticatedApp('/salas/sala-alpha');
 
         await screen.findByRole('heading', { name: 'Cálculo II' });
-        await user.click(screen.getByRole('button', { name: /Copiar ID de la sala sala-alpha/i }));
+        await user.click(screen.getByRole('button', { name: /Copiar ID sala-alpha/i }));
 
         expect(writeTextSpy).toHaveBeenCalledWith('sala-alpha');
         const alertEl = await screen.findByRole('alert');

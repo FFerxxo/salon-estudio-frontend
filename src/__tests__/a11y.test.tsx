@@ -304,7 +304,7 @@ describe('Accesibilidad Base TS-04 y Navegación Sprint 2 (Tema Marea)', () => {
 
       expect(screen.getAllByRole('banner').length).toBeGreaterThanOrEqual(1);
       expect(
-        screen.getByRole('link', { name: /Cuenta de Andrés \(@andres\.uv\)/i })
+        screen.getByRole('link', { name: '@andres.uv, cuenta de Andrés' })
       ).toBeInTheDocument();
       expect(screen.getByRole('navigation', { name: /Navegación principal/i })).toBeInTheDocument();
       expect(screen.getByRole('main')).toBeInTheDocument();

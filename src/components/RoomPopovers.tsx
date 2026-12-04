@@ -292,7 +292,6 @@ export function RoomBar({
         <button
           type="button"
           onClick={onCopyId}
-          aria-label={`Copiar ID de la sala ${displayId}`}
           className={`min-h-[44px] px-3 py-1.5 rounded-[10px] border text-[13px] font-semibold inline-flex items-center gap-1.5 active:scale-[0.96] transition-[transform,background-color] duration-150 motion-reduce:transition-none motion-reduce:active:scale-100 ${
             isDarkBar
               ? 'border-white/45 bg-white/10 text-[#f8fafc] hover:bg-white/20'
