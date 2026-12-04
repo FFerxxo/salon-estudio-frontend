@@ -227,7 +227,7 @@ function WorkspaceLayout({ theme, toggleTheme, user, onLogout }: WorkspaceLayout
           <button
             type="button"
             onClick={toggleTheme}
-            aria-label={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+            aria-label={isDark ? 'Día: cambiar a modo claro' : 'Noche: cambiar a modo oscuro'}
             title={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
             className={`${navItemBaseClass} ${navInactiveClass}`}
           >
@@ -308,7 +308,7 @@ function WorkspaceLayout({ theme, toggleTheme, user, onLogout }: WorkspaceLayout
           {user ? (
             <Link
               to="/perfil"
-              aria-label={`Cuenta de ${user.nombres || 'Estudiante'} (@${user.username || 'estudiante'})`}
+              aria-label={`@${user.username || 'estudiante'}, cuenta de ${user.nombres || 'Estudiante'}`}
               className={`min-h-[44px] px-1.5 sm:pl-1.5 sm:pr-3 py-1 rounded-full border inline-flex items-center justify-center gap-2 text-xs font-semibold transition-[background-color,transform] duration-150 active:scale-[0.98] motion-reduce:active:scale-100 motion-reduce:transition-none ${
                 isDark
                   ? 'bg-[#192842] border-slate-400/25 text-[#f8fafc] hover:bg-[#223556]'
@@ -468,7 +468,7 @@ function PublicLayout({
           <button
             type="button"
             onClick={toggleTheme}
-            aria-label={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+            aria-label={isDark ? 'Día: cambiar a modo claro' : 'Noche: cambiar a modo oscuro'}
             className={floatingButtonClass}
           >
             {isDark ? (
