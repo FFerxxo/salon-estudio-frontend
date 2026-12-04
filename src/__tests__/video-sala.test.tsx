@@ -134,7 +134,7 @@ describe('Sprint 4 · Video y audio en la sala (US-09, US-12)', () => {
     permitirCamara();
     const { conexion } = renderConTiempoReal('/salas/ABCD1234');
 
-    expect(await screen.findByLabelText('Tu video')).toBeInTheDocument();
+    expect(await screen.findByLabelText(/^Tu video/)).toBeInTheDocument();
     await waitFor(() =>
       expect(conexion.solicitudes).toContainEqual({
         event: 'presencia:estado',
@@ -148,7 +148,7 @@ describe('Sprint 4 · Video y audio en la sala (US-09, US-12)', () => {
   it('apagar el micrófono y la cámara se ve en tu cuadro y se avisa a los demás', async () => {
     permitirCamara();
     const { conexion } = renderConTiempoReal('/salas/ABCD1234');
-    await screen.findByLabelText('Tu video');
+    await screen.findByLabelText(/^Tu video/);
 
     fireEvent.click(screen.getByRole('button', { name: 'Micrófono' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cámara' }));
@@ -176,6 +176,8 @@ describe('Sprint 4 · Video y audio en la sala (US-09, US-12)', () => {
     expect(aviso).toHaveTextContent('En Cámara y Micrófono elige «Permitir».');
     expect(within(aviso).getByRole('button', { name: 'Intentar de nuevo' })).toBeInTheDocument();
     expect(screen.getByLabelText(/Escribe un mensaje/)).toBeEnabled();
+    // Aunque no haya permiso, se puede silenciar a los demás.
+    expect(screen.getByRole('button', { name: 'Silenciar a los demás' })).toBeInTheDocument();
   });
 
   it('«Intentar de nuevo» vuelve a pedir el permiso', async () => {
@@ -186,7 +188,7 @@ describe('Sprint 4 · Video y audio en la sala (US-09, US-12)', () => {
     permitirCamara();
     fireEvent.click(within(aviso).getByRole('button', { name: 'Intentar de nuevo' }));
 
-    expect(await screen.findByLabelText('Tu video')).toBeInTheDocument();
+    expect(await screen.findByLabelText(/^Tu video/)).toBeInTheDocument();
     expect(screen.queryByTestId('aviso-media')).not.toBeInTheDocument();
   });
 
@@ -195,7 +197,7 @@ describe('Sprint 4 · Video y audio en la sala (US-09, US-12)', () => {
     permitirCamara();
     const conexion = conexionConGente(participante('u-luis', 'luis'));
     renderConTiempoReal('/salas/ABCD1234', { conexion });
-    await screen.findByLabelText('Tu video');
+    await screen.findByLabelText(/^Tu video/);
 
     await waitFor(() =>
       expect(conexion.emitidos).toContainEqual({
@@ -234,7 +236,7 @@ describe('Sprint 4 · Video y audio en la sala (US-09, US-12)', () => {
   it('con quien entra después no ofrece: espera su oferta, responde y muestra su video', async () => {
     permitirCamara();
     const { conexion } = renderConTiempoReal('/salas/ABCD1234');
-    await screen.findByLabelText('Tu video');
+    await screen.findByLabelText(/^Tu video/);
 
     const beto = { ...participante('u-beto', 'beto'), socketId: 'sock-a-beto', camara: true, microfono: true };
     act(() => {
@@ -261,13 +263,23 @@ describe('Sprint 4 · Video y audio en la sala (US-09, US-12)', () => {
     act(() => {
       conexionesRtc[0].ontrack?.({ track: new PistaFalsa('video') });
     });
-    expect(await screen.findByLabelText('Video de @beto')).toBeInTheDocument();
+    const videoBeto = (await screen.findByLabelText('Video de @beto, micrófono encendido')) as HTMLVideoElement;
+    expect(videoBeto.muted).toBe(false);
+
+    // S4-C09: se puede silenciar el audio de los demás.
+    const silenciar = screen.getByRole('button', { name: 'Silenciar a los demás' });
+    expect(silenciar).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(silenciar);
+    expect(silenciar).toHaveAttribute('aria-pressed', 'true');
+    expect(videoBeto.muted).toBe(true);
+    fireEvent.click(silenciar);
+    expect(videoBeto.muted).toBe(false);
   });
 
   it('cuando alguien apaga la cámara se ve en su cuadro sin recargar', async () => {
     permitirCamara();
     const { conexion } = renderConTiempoReal('/salas/ABCD1234');
-    await screen.findByLabelText('Tu video');
+    await screen.findByLabelText(/^Tu video/);
     const luis = { ...participante('u-luis', 'luis'), microfono: true, camara: true };
     act(() => {
       conexion.emitirDesdeServidor('sala:participantes', {
@@ -294,7 +306,7 @@ describe('Sprint 4 · Video y audio en la sala (US-09, US-12)', () => {
   it('al salir de la sala se apagan tu cámara y micrófono y se cierran las conexiones', async () => {
     permitirCamara();
     renderConTiempoReal('/salas/ABCD1234', { conexion: conexionConGente(participante('u-luis', 'luis')) });
-    await screen.findByLabelText('Tu video');
+    await screen.findByLabelText(/^Tu video/);
     await waitFor(() => expect(conexionesRtc).toHaveLength(1));
 
     fireEvent.click(screen.getByRole('link', { name: /Salir de la sala/ }));

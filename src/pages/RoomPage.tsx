@@ -227,6 +227,9 @@ export function RoomPage() {
     };
   }, [salaConIce, idToken]);
 
+  // Silenciar el audio de los demás (S4-C09), por ejemplo para usar un lector de pantalla.
+  const [silenciarDemas, setSilenciarDemas] = useState(false);
+
   // Cámara y micrófono (US-12): se piden al entrar y se apagan al salir.
   const media = useLocalMedia(Boolean(room) && realtime.estado !== 'sin-servidor');
   const video = useWebRtcMesh(
@@ -682,8 +685,13 @@ export function RoomPage() {
               camaraPropia={media.estado === 'listo' ? media.camara : false}
               streams={video.streams}
               estadosVideo={video.estados}
+              silenciarDemas={silenciarDemas}
             />
-            <MediaControls media={media} />
+            <MediaControls
+              media={media}
+              silenciarDemas={silenciarDemas}
+              onAlternarSilenciarDemas={() => setSilenciarDemas((v) => !v)}
+            />
           </div>
 
           <div

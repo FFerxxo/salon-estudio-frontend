@@ -1,4 +1,4 @@
-import { Loader2, Mic, MicOff, RotateCcw, Video, VideoOff } from 'lucide-react';
+import { Loader2, Mic, MicOff, RotateCcw, Video, VideoOff, Volume2, VolumeX } from 'lucide-react';
 import { type UseLocalMediaResult } from '../hooks/useLocalMedia';
 
 /** Pasos para volver a permitir cámara y micrófono, según lo que pasó (US-12, permiso denegado). */
@@ -30,10 +30,13 @@ const AVISOS: Partial<Record<UseLocalMediaResult['estado'], { titulo: string; pa
 
 export interface MediaControlsProps {
   media: UseLocalMediaResult;
+  /** Audio de los demás silenciado (S4-C09). Funciona aunque no haya permiso de cámara. */
+  silenciarDemas?: boolean;
+  onAlternarSilenciarDemas?: () => void;
 }
 
 /** Botones de micrófono y cámara, y aviso cuando no hay permiso (US-12). */
-export function MediaControls({ media }: MediaControlsProps) {
+export function MediaControls({ media, silenciarDemas = false, onAlternarSilenciarDemas }: MediaControlsProps) {
   const aviso = AVISOS[media.estado];
   const listo = media.estado === 'listo';
 
@@ -61,11 +64,7 @@ export function MediaControls({ media }: MediaControlsProps) {
             ))}
           </ol>
           {media.estado !== 'no-soportado' && (
-            <button
-              type="button"
-              onClick={() => void media.pedir()}
-              className={`${base} ${encendido} mt-1`}
-            >
+            <button type="button" onClick={() => void media.pedir()} className={`${base} ${encendido} mt-1`}>
               <RotateCcw className="w-4 h-4" aria-hidden="true" />
               Intentar de nuevo
             </button>
@@ -73,51 +72,68 @@ export function MediaControls({ media }: MediaControlsProps) {
         </div>
       )}
 
-      {(listo || media.estado === 'pidiendo') && (
-        <div
-          role="group"
-          aria-label="Controles de micrófono y cámara"
-          className="flex flex-wrap items-center justify-center gap-2"
-        >
-          {media.estado === 'pidiendo' ? (
-            <p role="status" className="text-sm font-semibold text-[#f8fafc] inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#0b1220]/85">
-              <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-              Esperando permiso de cámara y micrófono…
-            </p>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={media.alternarMicrofono}
-                disabled={!media.tieneMicrofono}
-                aria-pressed={media.microfono}
-                className={`${base} ${media.microfono ? encendido : apagado}`}
-              >
-                {media.microfono ? (
-                  <Mic className="w-4 h-4" aria-hidden="true" />
-                ) : (
-                  <MicOff className="w-4 h-4" aria-hidden="true" />
-                )}
-                {media.microfono ? 'Micrófono' : 'Micrófono apagado'}
-              </button>
-              <button
-                type="button"
-                onClick={media.alternarCamara}
-                disabled={!media.tieneCamara}
-                aria-pressed={media.camara}
-                className={`${base} ${media.camara ? encendido : apagado}`}
-              >
-                {media.camara ? (
-                  <Video className="w-4 h-4" aria-hidden="true" />
-                ) : (
-                  <VideoOff className="w-4 h-4" aria-hidden="true" />
-                )}
-                {media.camara ? 'Cámara' : 'Cámara apagada'}
-              </button>
-            </>
-          )}
-        </div>
-      )}
+      <div
+        role="group"
+        aria-label="Controles de micrófono, cámara y sonido"
+        className="flex flex-wrap items-center justify-center gap-2"
+      >
+        {media.estado === 'pidiendo' && (
+          <p
+            role="status"
+            className="text-sm font-semibold text-[#f8fafc] inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#0b1220]/85"
+          >
+            <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            Esperando permiso de cámara y micrófono…
+          </p>
+        )}
+        {listo && (
+          <>
+            <button
+              type="button"
+              onClick={media.alternarMicrofono}
+              disabled={!media.tieneMicrofono}
+              aria-pressed={media.microfono}
+              className={`${base} ${media.microfono ? encendido : apagado}`}
+            >
+              {media.microfono ? (
+                <Mic className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <MicOff className="w-4 h-4" aria-hidden="true" />
+              )}
+              {media.microfono ? 'Micrófono' : 'Micrófono apagado'}
+            </button>
+            <button
+              type="button"
+              onClick={media.alternarCamara}
+              disabled={!media.tieneCamara}
+              aria-pressed={media.camara}
+              className={`${base} ${media.camara ? encendido : apagado}`}
+            >
+              {media.camara ? (
+                <Video className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <VideoOff className="w-4 h-4" aria-hidden="true" />
+              )}
+              {media.camara ? 'Cámara' : 'Cámara apagada'}
+            </button>
+          </>
+        )}
+        {onAlternarSilenciarDemas && (
+          <button
+            type="button"
+            onClick={onAlternarSilenciarDemas}
+            aria-pressed={silenciarDemas}
+            className={`${base} ${silenciarDemas ? apagado : encendido}`}
+          >
+            {silenciarDemas ? (
+              <VolumeX className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <Volume2 className="w-4 h-4" aria-hidden="true" />
+            )}
+            Silenciar a los demás
+          </button>
+        )}
+      </div>
     </div>
   );
 }

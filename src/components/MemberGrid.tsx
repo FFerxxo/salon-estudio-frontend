@@ -19,6 +19,8 @@ export interface MemberGridProps {
   /** Video y audio de los demás, por socketId. */
   streams?: Record<string, MediaStream>;
   estadosVideo?: Record<string, EstadoPar>;
+  /** Silencia el audio de los demás (S4-C09). */
+  silenciarDemas?: boolean;
 }
 
 interface Ficha {
@@ -105,7 +107,27 @@ export function armarFichas(
 }
 
 /** Video (y audio) de una persona. Se oculta cuando la cámara está apagada, pero el audio sigue. */
-function VideoDe({ stream, propio, verVideo, nombre }: { stream: MediaStream; propio: boolean; verVideo: boolean; nombre: string }) {
+/** Nombre que lee el lector de pantalla, p. ej. «Video de @ana, micrófono apagado». */
+export function nombreDelVideo(nombre: string, propio: boolean, microfono: boolean): string {
+  const estado = microfono ? 'micrófono encendido' : 'micrófono apagado';
+  return propio ? `Tu video, ${estado}` : `Video de @${nombre}, ${estado}`;
+}
+
+function VideoDe({
+  stream,
+  propio,
+  verVideo,
+  nombre,
+  microfono,
+  silenciado,
+}: {
+  stream: MediaStream;
+  propio: boolean;
+  verVideo: boolean;
+  nombre: string;
+  microfono: boolean;
+  silenciado: boolean;
+}) {
   const ref = useRef<HTMLVideoElement | null>(null);
   useEffect(() => {
     const el = ref.current;
@@ -118,8 +140,8 @@ function VideoDe({ stream, propio, verVideo, nombre }: { stream: MediaStream; pr
       ref={ref}
       autoPlay
       playsInline
-      muted={propio}
-      aria-label={propio ? 'Tu video' : `Video de @${nombre}`}
+      muted={propio || silenciado}
+      aria-label={nombreDelVideo(nombre, propio, microfono)}
       hidden={!verVideo}
       className={`absolute inset-0 w-full h-full object-cover bg-black ${propio ? '-scale-x-100' : ''}`}
     />
@@ -137,6 +159,7 @@ export function MemberGrid({
   camaraPropia,
   streams = {},
   estadosVideo = {},
+  silenciarDemas = false,
 }: MemberGridProps) {
   if (!visible) {
     return null;
@@ -172,7 +195,14 @@ export function MemberGrid({
               }`}
             >
               {stream && (
-                <VideoDe stream={stream} propio={ficha.esYo} verVideo={verVideo} nombre={ficha.username} />
+                <VideoDe
+                  stream={stream}
+                  propio={ficha.esYo}
+                  verVideo={verVideo}
+                  nombre={ficha.username}
+                  microfono={ficha.microfono}
+                  silenciado={silenciarDemas}
+                />
               )}
               {!verVideo && <Avatar ficha={ficha} />}
               {!ficha.esYo && estadoVideo === 'conectando' && ficha.camara && !hayVideo && (
