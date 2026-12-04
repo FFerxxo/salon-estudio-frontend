@@ -8,6 +8,8 @@ interface ImportMetaEnv {
   readonly VITE_FIREBASE_AUTH_DOMAIN?: string;
   readonly VITE_FIREBASE_PROJECT_ID?: string;
   readonly VITE_FIREBASE_APP_ID?: string;
+  /** Servidores STUN/TURN en JSON para WebRTC (Sprint 4). */
+  readonly VITE_ICE_SERVERS?: string;
 }
 
 interface ImportMeta {

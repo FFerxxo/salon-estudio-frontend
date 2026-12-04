@@ -69,9 +69,13 @@ type Handler = (...args: never[]) => void;
  */
 export interface RealtimeConnection {
   readonly connected: boolean;
+  /** socketId de esta conexión; lo usan los demás para mandarte la señalización WebRTC. */
+  readonly id: string | undefined;
   on(event: string, handler: Handler): void;
   off(event: string, handler: Handler): void;
   request<T>(event: string, data: unknown): Promise<AckRespuesta<T>>;
+  /** Envía un evento sin esperar respuesta (señalización WebRTC). */
+  emit(event: string, data: unknown): void;
   connect(): void;
   disconnect(): void;
   /** Pide un token nuevo en el siguiente intento de conexión (sesión vencida). */
@@ -114,6 +118,9 @@ function crearConexionSocketIo({ url, getToken }: RealtimeOptions): RealtimeConn
     get connected() {
       return socket.connected;
     },
+    get id() {
+      return socket.id;
+    },
     on(event, handler) {
       socket.on(event, handler as (...args: unknown[]) => void);
     },
@@ -126,6 +133,9 @@ function crearConexionSocketIo({ url, getToken }: RealtimeOptions): RealtimeConn
       } catch {
         return SIN_RESPUESTA;
       }
+    },
+    emit(event, data) {
+      socket.emit(event, data);
     },
     connect() {
       socket.connect();

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { AlertCircle, ArrowLeft, Loader2, RotateCcw, WifiOff } from 'lucide-react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useRoomTopbarTitle } from '../components/Layout';
+import { MediaControls } from '../components/MediaControls';
 import { MemberGrid } from '../components/MemberGrid';
 import { RoomChat } from '../components/RoomChat';
 import { DeleteRoomDialog, RenameRoomDialog } from '../components/RoomDialogs';
@@ -12,8 +13,10 @@ import { useAuth } from '../context/AuthContext';
 import { useRooms } from '../context/RoomsContext';
 import { useTheme, type ThemeMode } from '../context/ThemeContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { useLocalMedia } from '../hooks/useLocalMedia';
 import { useRoomRealtime, type UseRoomRealtimeResult } from '../hooks/useRoomRealtime';
-import { getRoomById, RoomsApiError, type Room } from '../services/roomsApi';
+import { useWebRtcMesh } from '../hooks/useWebRtcMesh';
+import { getIceServers, getRoomById, RoomsApiError, type Room } from '../services/roomsApi';
 import { copyText, resolveAuthToken } from '../utils/roomHelpers';
 import {
   getErrorAlertClasses,
@@ -207,6 +210,45 @@ export function RoomPage() {
   // Se conecta al tiempo real cuando la API confirmó que la sala existe (SDECG6-50).
   const realtime = useRoomRealtime(room?.id, user?.uid, Boolean(room));
   const codigoErrorConexion = realtime.errorConexion?.codigo;
+
+  // Servidores STUN/TURN para el video (TS-03). Mientras cargan es `undefined`.
+  const [iceServers, setIceServers] = useState<RTCIceServer[] | null | undefined>(undefined);
+  const salaConIce = room?.id;
+  useEffect(() => {
+    if (!salaConIce) return;
+    let activo = true;
+    void (async () => {
+      const token = await resolveAuthToken(idToken).catch(() => '');
+      const lista = await getIceServers(token);
+      if (activo) setIceServers(lista);
+    })();
+    return () => {
+      activo = false;
+    };
+  }, [salaConIce, idToken]);
+
+  // Silenciar el audio de los demás (S4-C09), por ejemplo para usar un lector de pantalla.
+  const [silenciarDemas, setSilenciarDemas] = useState(false);
+
+  // Cámara y micrófono (US-12): se piden al entrar y se apagan al salir.
+  const media = useLocalMedia(Boolean(room) && realtime.estado !== 'sin-servidor');
+  const video = useWebRtcMesh(
+    realtime.conexion,
+    room?.id,
+    realtime.miSocketId,
+    realtime.participantes,
+    media.stream,
+    iceServers
+  );
+  const { cambiarPresencia } = realtime;
+  useEffect(() => {
+    if (media.estado === 'inactivo' || media.estado === 'pidiendo') return;
+    cambiarPresencia({ microfono: media.microfono, camara: media.camara });
+  }, [media.estado, media.microfono, media.camara, realtime.miSocketId, cambiarPresencia]);
+  const salirDeLaSala = useCallback(() => {
+    media.detener();
+    realtime.salir();
+  }, [media, realtime]);
   const chatVisible = esDesktop || mobileTab === 'chat';
 
   useEffect(() => {
@@ -585,7 +627,7 @@ export function RoomPage() {
           onDelete={isHost ? () => setDeleteOpen(true) : undefined}
           participantsOpen={participantsOpen}
           onToggleParticipants={() => setParticipantsOpen((prev) => !prev)}
-          onExit={realtime.salir}
+          onExit={salirDeLaSala}
         />
 
         <ConnectionStatus realtime={realtime} theme={theme} />
@@ -631,13 +673,24 @@ export function RoomPage() {
             id="room-panel-participantes"
             role="tabpanel"
             aria-labelledby="room-tab-participantes"
-            className={`${mobileTab === 'participantes' ? 'flex' : 'hidden'} lg:flex items-center py-2`}
+            className={`${mobileTab === 'participantes' ? 'flex' : 'hidden'} lg:flex flex-col justify-center gap-3 py-2`}
           >
             <MemberGrid
               currentUser={user}
               anfitrionUid={isHost && user?.uid ? user.uid : room.anfitrionUid}
               participantes={realtime.participantes}
               visible={participantsOpen}
+              streamPropio={media.stream}
+              microfonoPropio={media.estado === 'listo' ? media.microfono : false}
+              camaraPropia={media.estado === 'listo' ? media.camara : false}
+              streams={video.streams}
+              estadosVideo={video.estados}
+              silenciarDemas={silenciarDemas}
+            />
+            <MediaControls
+              media={media}
+              silenciarDemas={silenciarDemas}
+              onAlternarSilenciarDemas={() => setSilenciarDemas((v) => !v)}
             />
           </div>
 

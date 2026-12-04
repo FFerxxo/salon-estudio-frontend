@@ -1163,7 +1163,9 @@ describe('Salas propias, gestión US-07 y ambiente sonoro', () => {
         await screen.findByRole('heading', { name: 'Cálculo II' })
       ).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Ambiente sonoro' })).toBeInTheDocument();
-      expect(fetchMock).toHaveBeenCalledTimes(2);
+      // Solo cuentan las cargas de la sala (aparte va la consulta de servidores de video).
+      const cargasSala = fetchMock.mock.calls.filter(([url]) => String(url).includes('/api/salas/'));
+      expect(cargasSala).toHaveLength(2);
     });
 
     it('muestra alerta con instrucción manual si falla copiar el ID en /salas/:id', async () => {

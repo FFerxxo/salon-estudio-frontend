@@ -49,6 +49,12 @@ export interface UseRoomRealtimeResult {
   reintentarHistorial: () => void;
   reintentarConexion: () => void;
   salir: () => void;
+  /** Conexión activa, para la señalización WebRTC (null antes de entrar a la sala). */
+  conexion: RealtimeConnection | null;
+  /** socketId propio en la sala actual. */
+  miSocketId: string | null;
+  /** Avisa a la sala si tu micrófono o cámara están encendidos (`presencia:estado`). */
+  cambiarPresencia: (estado: { microfono: boolean; camara: boolean }) => void;
 }
 
 export const LARGO_MAXIMO_MENSAJE = 1000;
@@ -107,6 +113,9 @@ export function useRoomRealtime(
   const [cargandoAnteriores, setCargandoAnteriores] = useState(false);
   const [anuncioSala, anunciarSala] = useLiveAnnouncement();
   const [anuncioChat, anunciarChat] = useLiveAnnouncement();
+  const [conexionActiva, setConexionActiva] = useState<RealtimeConnection | null>(null);
+  const [miSocketId, setMiSocketId] = useState<string | null>(null);
+  const presenciaRef = useRef<{ microfono: boolean; camara: boolean } | null>(null);
 
   const conexionRef = useRef<RealtimeConnection | null>(null);
   const yaSalioRef = useRef(false);
@@ -174,7 +183,13 @@ export function useRoomRealtime(
         }
         renovoTokenRef.current = false;
         setParticipantes(res.participantes ?? []);
+        setMiSocketId(conexion.id ?? null);
+        setConexionActiva(conexion);
         setEstado('conectado');
+        // Al reconectar, el servidor no recuerda tu micrófono y cámara: se le vuelven a contar.
+        if (presenciaRef.current) {
+          void conexion.request('presencia:estado', { salaId, ...presenciaRef.current });
+        }
         await pedirHistorial(conexion, salaId);
       })();
     };
@@ -214,8 +229,12 @@ export function useRoomRealtime(
       anunciarSala(`@${datos.participante.username} entró a la sala`);
     };
 
-    const alSalir = (datos: { salaId: string; username: string; uid: string }) => {
+    const alSalir = (datos: { salaId: string; username: string; uid: string; socketId?: string }) => {
       if (datos?.salaId !== salaId) return;
+      // Se quita de una vez para cerrar su video (TS-03), sin esperar la lista nueva.
+      if (datos.socketId) {
+        setParticipantes((prev) => prev.filter((p) => p.socketId !== datos.socketId));
+      }
       anunciarSala(`@${datos.username} salió de la sala`);
     };
 
@@ -226,6 +245,22 @@ export function useRoomRealtime(
       if (m.autorUid !== uidRef.current) {
         anunciarChat(textoAccesibleMensaje(m));
       }
+    };
+
+    const alActualizarPresencia = (datos: {
+      salaId: string;
+      socketId: string;
+      microfono: boolean;
+      camara: boolean;
+    }) => {
+      if (datos?.salaId !== salaId || !datos.socketId) return;
+      setParticipantes((prev) =>
+        prev.map((p) =>
+          p.socketId === datos.socketId
+            ? { ...p, microfono: Boolean(datos.microfono), camara: Boolean(datos.camara) }
+            : p
+        )
+      );
     };
 
     const alActualizarSala = (datos: { salaId: string; nombre: string }) => {
@@ -249,6 +284,7 @@ export function useRoomRealtime(
     conexion.on('sala:participante-salio', alSalir);
     conexion.on('chat:mensaje', alRecibirMensaje);
     conexion.on('sala:actualizada', alActualizarSala);
+    conexion.on('presencia:actualizada', alActualizarPresencia);
     conexion.on('sala:eliminada', alEliminarSala);
     setEstado('conectando');
     conexion.connect();
@@ -263,12 +299,15 @@ export function useRoomRealtime(
       conexion.off('sala:participante-salio', alSalir);
       conexion.off('chat:mensaje', alRecibirMensaje);
       conexion.off('sala:actualizada', alActualizarSala);
+      conexion.off('presencia:actualizada', alActualizarPresencia);
       conexion.off('sala:eliminada', alEliminarSala);
       if (!yaSalioRef.current && conexion.connected) {
         void conexion.request('sala:salir', { salaId });
       }
       conexion.disconnect();
       conexionRef.current = null;
+      setConexionActiva(null);
+      setMiSocketId(null);
       mensajesRef.current = [];
       setMensajes([]);
       setParticipantes([]);
@@ -378,6 +417,22 @@ export function useRoomRealtime(
     }
   }, [salaId]);
 
+  const cambiarPresencia = useCallback(
+    (estadoMedia: { microfono: boolean; camara: boolean }) => {
+      presenciaRef.current = estadoMedia;
+      const conexion = conexionRef.current;
+      if (!conexion || !salaId || !conexion.connected || yaSalioRef.current) return;
+      const miId = conexion.id;
+      if (miId) {
+        setParticipantes((prev) =>
+          prev.map((p) => (p.socketId === miId ? { ...p, ...estadoMedia } : p))
+        );
+      }
+      void conexion.request('presencia:estado', { salaId, ...estadoMedia });
+    },
+    [salaId]
+  );
+
   return {
     estado,
     errorConexion,
@@ -396,5 +451,8 @@ export function useRoomRealtime(
     reintentarHistorial,
     reintentarConexion,
     salir,
+    conexion: conexionActiva,
+    miSocketId,
+    cambiarPresencia,
   };
 }
