@@ -16,6 +16,8 @@ export interface MemberGridProps {
   streamPropio?: MediaStream | null;
   microfonoPropio?: boolean;
   camaraPropia?: boolean;
+  /** Estás compartiendo tu pantalla (US-14). */
+  pantallaPropia?: boolean;
   /** Video y audio de los demás, por socketId. */
   streams?: Record<string, MediaStream>;
   estadosVideo?: Record<string, EstadoPar>;
@@ -34,6 +36,7 @@ interface Ficha {
   esYo: boolean;
   microfono: boolean;
   camara: boolean;
+  pantalla: boolean;
 }
 
 function Avatar({ ficha }: { ficha: Ficha }) {
@@ -78,6 +81,7 @@ export function armarFichas(
     esYo: true,
     microfono: false,
     camara: false,
+    pantalla: false,
   };
 
   const vistos = new Set<string>([miUid]);
@@ -86,6 +90,7 @@ export function armarFichas(
     if (p.uid === miUid) {
       propia.microfono = p.microfono;
       propia.camara = p.camara;
+      propia.pantalla = Boolean(p.pantalla);
       continue;
     }
     if (vistos.has(p.uid)) continue;
@@ -101,6 +106,7 @@ export function armarFichas(
       esYo: false,
       microfono: p.microfono,
       camara: p.camara,
+      pantalla: Boolean(p.pantalla),
     });
   }
   return [propia, ...otras];
@@ -108,8 +114,9 @@ export function armarFichas(
 
 /** Video (y audio) de una persona. Se oculta cuando la cámara está apagada, pero el audio sigue. */
 /** Nombre que lee el lector de pantalla, p. ej. «Video de @ana, micrófono apagado». */
-export function nombreDelVideo(nombre: string, propio: boolean, microfono: boolean): string {
+export function nombreDelVideo(nombre: string, propio: boolean, microfono: boolean, pantalla = false): string {
   const estado = microfono ? 'micrófono encendido' : 'micrófono apagado';
+  if (pantalla) return propio ? `Tu pantalla compartida, ${estado}` : `Pantalla de @${nombre}, ${estado}`;
   return propio ? `Tu video, ${estado}` : `Video de @${nombre}, ${estado}`;
 }
 
@@ -120,6 +127,7 @@ function VideoDe({
   nombre,
   microfono,
   silenciado,
+  pantalla,
 }: {
   stream: MediaStream;
   propio: boolean;
@@ -127,6 +135,7 @@ function VideoDe({
   nombre: string;
   microfono: boolean;
   silenciado: boolean;
+  pantalla: boolean;
 }) {
   const ref = useRef<HTMLVideoElement | null>(null);
   useEffect(() => {
@@ -141,9 +150,11 @@ function VideoDe({
       autoPlay
       playsInline
       muted={propio || silenciado}
-      aria-label={nombreDelVideo(nombre, propio, microfono)}
+      aria-label={nombreDelVideo(nombre, propio, microfono, pantalla)}
       hidden={!verVideo}
-      className={`absolute inset-0 w-full h-full object-cover bg-black ${propio ? '-scale-x-100' : ''}`}
+      className={`absolute inset-0 w-full h-full bg-black ${
+        pantalla ? 'object-contain' : `object-cover ${propio ? '-scale-x-100' : ''}`
+      }`}
     />
   );
 }
@@ -157,6 +168,7 @@ export function MemberGrid({
   streamPropio = null,
   microfonoPropio,
   camaraPropia,
+  pantallaPropia,
   streams = {},
   estadosVideo = {},
   silenciarDemas = false,
@@ -168,6 +180,10 @@ export function MemberGrid({
   const fichas = armarFichas(currentUser, participantes);
   if (microfonoPropio !== undefined) fichas[0].microfono = microfonoPropio;
   if (camaraPropia !== undefined) fichas[0].camara = camaraPropia;
+  if (pantallaPropia !== undefined) fichas[0].pantalla = pantallaPropia;
+  // Quien presenta va primero y ocupa todo el ancho (US-14); los demás quedan debajo.
+  const presentaIdx = fichas.findIndex((f) => f.pantalla);
+  if (presentaIdx > 0) fichas.unshift(...fichas.splice(presentaIdx, 1));
   const solo = fichas.length === 1;
   const columnas =
     fichas.length >= 5 ? 'sm:grid-cols-2 lg:grid-cols-3' : solo ? '' : 'sm:grid-cols-2';
@@ -184,13 +200,14 @@ export function MemberGrid({
           const esAnfitrion = Boolean(anfitrionUid && ficha.uid === anfitrionUid);
           const stream = ficha.esYo ? streamPropio : ficha.socketId ? streams[ficha.socketId] : undefined;
           const hayVideo = Boolean(stream && stream.getVideoTracks().length > 0);
-          const verVideo = ficha.camara && hayVideo;
+          const verVideo = (ficha.camara || ficha.pantalla) && hayVideo;
+          const ancho = ficha.pantalla && !solo ? 'col-span-full' : '';
           const estadoVideo = ficha.socketId ? estadosVideo[ficha.socketId] : undefined;
           return (
             <li
               key={ficha.clave}
               aria-label={ficha.esYo ? 'Tu cuadro en la sala' : `@${ficha.username}`}
-              className={`relative aspect-video rounded-2xl overflow-hidden flex flex-col items-center justify-center p-4 bg-[#0b1220]/90 border-[1.5px] shadow-[0_14px_32px_rgba(2,6,23,0.45)] ${
+              className={`${ancho} relative aspect-video rounded-2xl overflow-hidden flex flex-col items-center justify-center p-4 bg-[#0b1220]/90 border-[1.5px] shadow-[0_14px_32px_rgba(2,6,23,0.45)] ${
                 ficha.esYo ? 'border-[#7dd3fc]' : 'border-white/25'
               }`}
             >
@@ -202,6 +219,7 @@ export function MemberGrid({
                   nombre={ficha.username}
                   microfono={ficha.microfono}
                   silenciado={silenciarDemas}
+                  pantalla={ficha.pantalla}
                 />
               )}
               {!verVideo && <Avatar ficha={ficha} />}
@@ -220,6 +238,11 @@ export function MemberGrid({
               <div className="absolute inset-x-2.5 bottom-2.5 px-3 py-1.5 rounded-[10px] bg-[#080d18]/90 border border-white/20 flex items-center justify-between gap-2 text-[13px] text-[#f8fafc]">
                 <span className="inline-flex items-center gap-2 min-w-0">
                   <span className="font-mono font-semibold truncate">@{ficha.username}</span>
+                  {ficha.pantalla && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#0369a1] text-white text-[11px] font-bold shrink-0">
+                      Presentando
+                    </span>
+                  )}
                   {ficha.esYo && (
                     <span className="px-2 py-0.5 rounded-full bg-[#38bdf8]/20 text-[#bae6fd] ring-1 ring-[#38bdf8]/35 text-[11px] font-bold shrink-0">
                       Tú
