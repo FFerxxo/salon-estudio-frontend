@@ -35,6 +35,8 @@ export interface RoomBarProps {
   onToggleParticipants: () => void;
   /** Se llama al pulsar «Salir de la sala», antes de volver al panel (emite `sala:salir`). */
   onExit?: () => void;
+  /** Si se pasa, «Salir de la sala» no navega: pide confirmar (p. ej. mientras presentas, US-14). */
+  onExitRequest?: () => void;
 }
 
 type PopoverKind = 'sound' | 'volume' | null;
@@ -51,6 +53,7 @@ export function RoomBar({
   participantsOpen,
   onToggleParticipants,
   onExit,
+  onExitRequest,
 }: RoomBarProps) {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
@@ -399,7 +402,14 @@ export function RoomBar({
 
         <Link
           to="/panel"
-          onClick={() => onExit?.()}
+          onClick={(e) => {
+            if (onExitRequest) {
+              e.preventDefault();
+              onExitRequest();
+              return;
+            }
+            onExit?.();
+          }}
           className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-[13px] font-bold inline-flex items-center gap-1.5 active:scale-[0.96] transition-[transform,background-color] duration-150 motion-reduce:transition-none motion-reduce:active:scale-100 ${
             isDarkBar
               ? 'border-[#fca5a5] bg-[#7f1d1d]/80 text-[#fef2f2] hover:bg-[#991b1b]'

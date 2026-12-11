@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AlertCircle, ArrowLeft, Loader2, RotateCcw, WifiOff } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, ArrowLeft, Loader2, Monitor, RotateCcw, WifiOff } from 'lucide-react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useRoomTopbarTitle } from '../components/Layout';
+import { AppDialog } from '../components/AppDialog';
 import { MediaControls } from '../components/MediaControls';
 import { MemberGrid } from '../components/MemberGrid';
 import { RoomChat } from '../components/RoomChat';
@@ -15,6 +16,7 @@ import { useTheme, type ThemeMode } from '../context/ThemeContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useLocalMedia } from '../hooks/useLocalMedia';
 import { useRoomRealtime, type UseRoomRealtimeResult } from '../hooks/useRoomRealtime';
+import { useScreenShare } from '../hooks/useScreenShare';
 import { useWebRtcMesh } from '../hooks/useWebRtcMesh';
 import { getIceServers, getRoomById, RoomsApiError, type Room } from '../services/roomsApi';
 import { copyText, resolveAuthToken } from '../utils/roomHelpers';
@@ -232,23 +234,40 @@ export function RoomPage() {
 
   // Cámara y micrófono (US-12): se piden al entrar y se apagan al salir.
   const media = useLocalMedia(Boolean(room) && realtime.estado !== 'sin-servidor');
+  // Compartir pantalla (US-14): la pista de la pantalla reemplaza a la de la cámara en cada
+  // conexión con replaceTrack, así que la llamada no se corta. Al detenerla vuelve la cámara.
+  const pantalla = useScreenShare();
+  const envio = useMemo(() => {
+    if (!pantalla.pista) return media.stream;
+    return new MediaStream([...(media.stream?.getAudioTracks() ?? []), pantalla.pista]);
+  }, [media.stream, pantalla.pista]);
   const video = useWebRtcMesh(
     realtime.conexion,
     room?.id,
     realtime.miSocketId,
     realtime.participantes,
-    media.stream,
+    envio,
     iceServers
   );
   const { cambiarPresencia } = realtime;
+  const mediaLista = media.estado !== 'inactivo' && media.estado !== 'pidiendo';
   useEffect(() => {
-    if (media.estado === 'inactivo' || media.estado === 'pidiendo') return;
-    cambiarPresencia({ microfono: media.microfono, camara: media.camara });
-  }, [media.estado, media.microfono, media.camara, realtime.miSocketId, cambiarPresencia]);
+    if (!mediaLista && !pantalla.compartiendo) return;
+    cambiarPresencia({
+      microfono: mediaLista && media.microfono,
+      camara: mediaLista && media.camara,
+      pantalla: pantalla.compartiendo,
+    });
+  }, [mediaLista, media.microfono, media.camara, pantalla.compartiendo, realtime.miSocketId, cambiarPresencia]);
   const salirDeLaSala = useCallback(() => {
+    pantalla.detener();
     media.detener();
     realtime.salir();
-  }, [media, realtime]);
+  }, [pantalla, media, realtime]);
+  const [confirmarSalida, setConfirmarSalida] = useState(false);
+  const presentador = realtime.participantes.find(
+    (p) => p.pantalla && p.socketId !== realtime.miSocketId && p.uid !== user?.uid
+  );
   const chatVisible = esDesktop || mobileTab === 'chat';
 
   useEffect(() => {
@@ -628,6 +647,7 @@ export function RoomPage() {
           participantsOpen={participantsOpen}
           onToggleParticipants={() => setParticipantsOpen((prev) => !prev)}
           onExit={salirDeLaSala}
+          onExitRequest={pantalla.compartiendo ? () => setConfirmarSalida(true) : undefined}
         />
 
         <ConnectionStatus realtime={realtime} theme={theme} />
@@ -675,12 +695,41 @@ export function RoomPage() {
             aria-labelledby="room-tab-participantes"
             className={`${mobileTab === 'participantes' ? 'flex' : 'hidden'} lg:flex flex-col justify-center gap-3 py-2`}
           >
+            {pantalla.compartiendo ? (
+              <div
+                role="status"
+                className="w-full max-w-[780px] mx-auto flex flex-wrap items-center gap-3 rounded-xl px-4 py-2.5 bg-[#075985] border border-[#38bdf8] text-white"
+              >
+                <Monitor className="w-5 h-5 shrink-0" aria-hidden="true" />
+                <p className="flex-1 min-w-[180px] text-sm">
+                  <strong>Estás presentando.</strong> Todos ven tu pantalla en lugar de tu cámara.
+                </p>
+                <button
+                  type="button"
+                  onClick={pantalla.detener}
+                  className="min-h-[44px] px-4 rounded-xl bg-[#f8fafc] text-[#0c4a6e] text-sm font-bold"
+                >
+                  Dejar de presentar
+                </button>
+              </div>
+            ) : (
+              presentador && (
+                <p
+                  role="status"
+                  className="w-full max-w-[780px] mx-auto flex items-center gap-2 rounded-xl px-4 py-2.5 bg-[#0b1220]/90 border border-[#38bdf8] text-sm text-[#f8fafc]"
+                >
+                  <Monitor className="w-5 h-5 shrink-0 text-[#7dd3fc]" aria-hidden="true" />
+                  <strong>@{presentador.username} está presentando.</strong>
+                </p>
+              )
+            )}
             <MemberGrid
               currentUser={user}
               anfitrionUid={isHost && user?.uid ? user.uid : room.anfitrionUid}
               participantes={realtime.participantes}
               visible={participantsOpen}
-              streamPropio={media.stream}
+              streamPropio={envio}
+              pantallaPropia={pantalla.compartiendo}
               microfonoPropio={media.estado === 'listo' ? media.microfono : false}
               camaraPropia={media.estado === 'listo' ? media.camara : false}
               streams={video.streams}
@@ -691,6 +740,7 @@ export function RoomPage() {
               media={media}
               silenciarDemas={silenciarDemas}
               onAlternarSilenciarDemas={() => setSilenciarDemas((v) => !v)}
+              pantalla={pantalla}
             />
           </div>
 
@@ -716,6 +766,38 @@ export function RoomPage() {
           </div>
         </div>
       </div>
+
+      <AppDialog
+        open={confirmarSalida}
+        title="¿Salir de la sala?"
+        role="alertdialog"
+        onClose={() => setConfirmarSalida(false)}
+        maxWidthClass="max-w-md"
+      >
+        <p className="text-sm">
+          Estás presentando. Al salir dejas de compartir tu pantalla y se apagan tu cámara y tu micrófono.
+        </p>
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setConfirmarSalida(false)}
+            className="min-h-[44px] px-4 rounded-xl border border-[#cbd5e1] text-sm font-bold"
+          >
+            Seguir en la sala
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setConfirmarSalida(false);
+              salirDeLaSala();
+              navigate('/panel');
+            }}
+            className="min-h-[44px] px-4 rounded-xl bg-[#991b1b] text-white text-sm font-bold"
+          >
+            Salir
+          </button>
+        </div>
+      </AppDialog>
 
       {isHost && (
         <>
