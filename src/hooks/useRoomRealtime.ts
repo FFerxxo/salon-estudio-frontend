@@ -22,6 +22,13 @@ export type EstadoConexion =
 
 export type EstadoHistorial = 'cargando' | 'listo' | 'error';
 
+/** Lo que se avisa a la sala con `presencia:estado` (US-13, US-14). */
+export interface EstadoPresencia {
+  microfono: boolean;
+  camara: boolean;
+  pantalla?: boolean;
+}
+
 export interface ErrorDeConexion {
   codigo: string;
   mensaje: string;
@@ -54,7 +61,7 @@ export interface UseRoomRealtimeResult {
   /** socketId propio en la sala actual. */
   miSocketId: string | null;
   /** Avisa a la sala si tu micrófono o cámara están encendidos (`presencia:estado`). */
-  cambiarPresencia: (estado: { microfono: boolean; camara: boolean }) => void;
+  cambiarPresencia: (estado: EstadoPresencia) => void;
 }
 
 export const LARGO_MAXIMO_MENSAJE = 1000;
@@ -115,7 +122,9 @@ export function useRoomRealtime(
   const [anuncioChat, anunciarChat] = useLiveAnnouncement();
   const [conexionActiva, setConexionActiva] = useState<RealtimeConnection | null>(null);
   const [miSocketId, setMiSocketId] = useState<string | null>(null);
-  const presenciaRef = useRef<{ microfono: boolean; camara: boolean } | null>(null);
+  const presenciaRef = useRef<EstadoPresencia | null>(null);
+  const participantesRef = useRef<Participante[]>([]);
+  participantesRef.current = participantes;
 
   const conexionRef = useRef<RealtimeConnection | null>(null);
   const yaSalioRef = useRef(false);
@@ -252,12 +261,21 @@ export function useRoomRealtime(
       socketId: string;
       microfono: boolean;
       camara: boolean;
+      pantalla?: boolean;
     }) => {
       if (datos?.salaId !== salaId || !datos.socketId) return;
+      const antes = participantesRef.current.find((p) => p.socketId === datos.socketId);
+      const pantalla = Boolean(datos.pantalla);
+      // Se anuncia quién empieza o deja de presentar (US-14), sin mover el foco.
+      if (antes && Boolean(antes.pantalla) !== pantalla && antes.uid !== uidRef.current) {
+        anunciarSala(
+          pantalla ? `@${antes.username} está presentando` : `@${antes.username} dejó de presentar`
+        );
+      }
       setParticipantes((prev) =>
         prev.map((p) =>
           p.socketId === datos.socketId
-            ? { ...p, microfono: Boolean(datos.microfono), camara: Boolean(datos.camara) }
+            ? { ...p, microfono: Boolean(datos.microfono), camara: Boolean(datos.camara), pantalla }
             : p
         )
       );
@@ -418,7 +436,7 @@ export function useRoomRealtime(
   }, [salaId]);
 
   const cambiarPresencia = useCallback(
-    (estadoMedia: { microfono: boolean; camara: boolean }) => {
+    (estadoMedia: EstadoPresencia) => {
       presenciaRef.current = estadoMedia;
       const conexion = conexionRef.current;
       if (!conexion || !salaId || !conexion.connected || yaSalioRef.current) return;

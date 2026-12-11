@@ -16,6 +16,8 @@ export interface Participante {
   avatarUrl: string | null;
   microfono: boolean;
   camara: boolean;
+  /** Está compartiendo su pantalla (US-14). Los servidores anteriores no lo envían. */
+  pantalla?: boolean;
 }
 
 export interface Mensaje {
