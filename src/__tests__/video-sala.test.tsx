@@ -10,6 +10,7 @@ import type { Participante } from '../services/realtime';
 
 class PistaFalsa {
   enabled = true;
+  onended: (() => void) | null = null;
   readyState: 'live' | 'ended' = 'live';
   constructor(public kind: 'audio' | 'video') {}
   stop() {
@@ -138,7 +139,7 @@ describe('Sprint 4 · Video y audio en la sala (US-09, US-12)', () => {
     await waitFor(() =>
       expect(conexion.solicitudes).toContainEqual({
         event: 'presencia:estado',
-        data: { salaId: 'ABCD1234', microfono: true, camara: true },
+        data: { salaId: 'ABCD1234', microfono: true, camara: true, pantalla: false },
       })
     );
     expect(screen.getByRole('button', { name: 'Micrófono' })).toHaveAttribute('aria-pressed', 'true');
@@ -162,7 +163,7 @@ describe('Sprint 4 · Video y audio en la sala (US-09, US-12)', () => {
     await waitFor(() =>
       expect(conexion.solicitudes).toContainEqual({
         event: 'presencia:estado',
-        data: { salaId: 'ABCD1234', microfono: false, camara: false },
+        data: { salaId: 'ABCD1234', microfono: false, camara: false, pantalla: false },
       })
     );
   });
@@ -358,5 +359,220 @@ describe('Sprint 4 · Video y audio en la sala (US-09, US-12)', () => {
   it('sin VITE_ICE_SERVERS o con un valor dañado usa un STUN público', () => {
     expect(servidoresIce(undefined)).toEqual([{ urls: 'stun:stun.l.google.com:19302' }]);
     expect(servidoresIce('{no es json')).toEqual([{ urls: 'stun:stun.l.google.com:19302' }]);
+  });
+});
+
+/* ---------- Sprint 5 · Compartir pantalla y estados (US-13, US-14) ---------- */
+
+let pistaPantalla: PistaFalsa;
+
+/** Cámara permitida y, además, el navegador deja compartir pantalla con lo que responda `pantalla`. */
+function permitirCamaraYPantalla(pantalla?: () => Promise<unknown>) {
+  pistasEntregadas = [new PistaFalsa('audio'), new PistaFalsa('video')];
+  pistaPantalla = new PistaFalsa('video');
+  vi.stubGlobal('navigator', {
+    ...navigator,
+    mediaDevices: {
+      getUserMedia: vi.fn().mockResolvedValue(new StreamFalso(pistasEntregadas)),
+      getDisplayMedia: vi.fn(pantalla ?? (async () => new StreamFalso([pistaPantalla]))),
+    },
+  });
+}
+
+const errorDe = (name: string, message = '') => Object.assign(new Error(message), { name });
+
+describe('Sprint 5 · Compartir pantalla y estados para todos (US-13, US-14)', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_USE_MOCKS', 'false');
+    stubApiSalas([salaDeAna]);
+    conexionesRtc.length = 0;
+    vi.stubGlobal('MediaStream', StreamFalso);
+    vi.stubGlobal('RTCPeerConnection', PcFalsa);
+    HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    setRealtimeFactoryForTests(null);
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('compartir pantalla reemplaza tu cámara por la pantalla para todos y avisa «Estás presentando»', async () => {
+    permitirCamaraYPantalla();
+    const { conexion } = renderConTiempoReal('/salas/ABCD1234', {
+      conexion: conexionConGente(participante('u-luis', 'luis')),
+    });
+    await screen.findByLabelText(/^Tu video/);
+    await waitFor(() => expect(conexionesRtc).toHaveLength(1));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Compartir pantalla' }));
+
+    expect(await screen.findByText('Estás presentando.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dejar de presentar', pressed: true })).toBeInTheDocument();
+    const video = conexionesRtc[0].transceivers.find((t) => t.receiver.track.kind === 'video')!;
+    await waitFor(() => expect(video.sender.replaceTrack).toHaveBeenLastCalledWith(pistaPantalla));
+    await waitFor(() =>
+      expect(conexion.solicitudes).toContainEqual({
+        event: 'presencia:estado',
+        data: { salaId: 'ABCD1234', microfono: true, camara: true, pantalla: true },
+      })
+    );
+    expect(conexionesRtc[0].cerrada).toBe(false);
+  });
+
+  it('al detenerla desde el navegador vuelve la cámara para todos', async () => {
+    permitirCamaraYPantalla();
+    const { conexion } = renderConTiempoReal('/salas/ABCD1234', {
+      conexion: conexionConGente(participante('u-luis', 'luis')),
+    });
+    await screen.findByLabelText(/^Tu video/);
+    await waitFor(() => expect(conexionesRtc).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Compartir pantalla' }));
+    await screen.findByText('Estás presentando.');
+
+    act(() => pistaPantalla.onended?.());
+
+    await waitFor(() => expect(screen.queryByText('Estás presentando.')).not.toBeInTheDocument());
+    const camara = pistasEntregadas.find((p) => p.kind === 'video')!;
+    const video = conexionesRtc[0].transceivers.find((t) => t.receiver.track.kind === 'video')!;
+    await waitFor(() => expect(video.sender.replaceTrack).toHaveBeenLastCalledWith(camara));
+    await waitFor(() =>
+      expect(conexion.solicitudes.filter((s) => s.event === 'presencia:estado').at(-1)?.data).toEqual({
+        salaId: 'ABCD1234',
+        microfono: true,
+        camara: true,
+        pantalla: false,
+      })
+    );
+  });
+
+  it('«Dejar de presentar» detiene la pantalla', async () => {
+    permitirCamaraYPantalla();
+    renderConTiempoReal('/salas/ABCD1234');
+    await screen.findByLabelText(/^Tu video/);
+    fireEvent.click(screen.getByRole('button', { name: 'Compartir pantalla' }));
+    await screen.findByText('Estás presentando.');
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Dejar de presentar' })[0]);
+
+    await waitFor(() => expect(pistaPantalla.readyState).toBe('ended'));
+    expect(screen.getByRole('button', { name: 'Compartir pantalla' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('si cancelas la ventana del navegador no cambia nada en la sala', async () => {
+    permitirCamaraYPantalla(async () => {
+      throw errorDe('NotAllowedError', 'Permission denied');
+    });
+    const { conexion } = renderConTiempoReal('/salas/ABCD1234');
+    await screen.findByLabelText(/^Tu video/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Compartir pantalla' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Compartir pantalla' })).toBeEnabled());
+    expect(screen.queryByTestId('aviso-pantalla')).not.toBeInTheDocument();
+    expect(screen.queryByText('Estás presentando.')).not.toBeInTheDocument();
+    expect(conexion.solicitudes.some((s) => (s.data as { pantalla?: boolean })?.pantalla === true)).toBe(false);
+  });
+
+  it('si el sistema no da permiso explica qué hacer y la llamada sigue', async () => {
+    permitirCamaraYPantalla(async () => {
+      throw errorDe('NotAllowedError', 'Permission denied by system');
+    });
+    renderConTiempoReal('/salas/ABCD1234');
+    await screen.findByLabelText(/^Tu video/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Compartir pantalla' }));
+
+    const aviso = await screen.findByRole('alert');
+    expect(aviso).toHaveTextContent('No pudimos compartir tu pantalla.');
+    fireEvent.click(within(aviso).getByRole('button', { name: 'Entendido' }));
+    expect(screen.queryByTestId('aviso-pantalla')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/^Tu video/)).toBeInTheDocument();
+  });
+
+  it('si el navegador no permite compartir pantalla (celular), el botón está deshabilitado y lo explica', async () => {
+    permitirCamara();
+    renderConTiempoReal('/salas/ABCD1234');
+    await screen.findByLabelText(/^Tu video/);
+
+    const boton = screen.getByRole('button', { name: 'Compartir pantalla' });
+    expect(boton).toBeDisabled();
+    expect(boton).toHaveAccessibleDescription(/no permite compartir la pantalla/);
+  });
+
+  it('cuando otra persona presenta se ve su pantalla en grande, se anuncia y luego vuelve todo', async () => {
+    permitirCamara();
+    const { conexion } = renderConTiempoReal('/salas/ABCD1234');
+    await screen.findByLabelText(/^Tu video/);
+    const luis = { ...participante('u-luis', 'luis'), microfono: true, camara: true };
+    act(() => {
+      conexion.emitirDesdeServidor('sala:participantes', {
+        salaId: 'ABCD1234',
+        participantes: [participante('u-ana', 'ana'), luis],
+      });
+    });
+    await screen.findByLabelText('@luis');
+
+    act(() => {
+      conexion.emitirDesdeServidor('presencia:actualizada', {
+        salaId: 'ABCD1234',
+        socketId: luis.socketId,
+        uid: luis.uid,
+        microfono: true,
+        camara: true,
+        pantalla: true,
+      });
+    });
+
+    expect(await screen.findByText('@luis está presentando.')).toBeInTheDocument();
+    const cuadros = within(screen.getByRole('list', { name: 'Participantes de la sala' })).getAllByRole('listitem');
+    expect(cuadros[0]).toHaveAccessibleName('@luis');
+    expect(cuadros[0]).toHaveClass('col-span-full');
+    expect(within(cuadros[0]).getByText('Presentando')).toBeInTheDocument();
+    expect(document.body).toHaveTextContent('@luis está presentando');
+
+    act(() => {
+      conexion.emitirDesdeServidor('presencia:actualizada', {
+        salaId: 'ABCD1234',
+        socketId: luis.socketId,
+        uid: luis.uid,
+        microfono: true,
+        camara: true,
+        pantalla: false,
+      });
+    });
+    await waitFor(() => expect(screen.queryByText('@luis está presentando.')).not.toBeInTheDocument());
+    expect(document.body).toHaveTextContent('@luis dejó de presentar');
+  });
+
+  it('quien entra tarde ve desde el primer momento quién presenta y quién tiene el micrófono apagado', async () => {
+    permitirCamara();
+    const beto = { ...participante('u-beto', 'beto'), microfono: false, camara: true, pantalla: true };
+    renderConTiempoReal('/salas/ABCD1234', { conexion: conexionConGente(beto) });
+
+    expect(await screen.findByText('@beto está presentando.')).toBeInTheDocument();
+    const cuadro = screen.getByLabelText('@beto');
+    expect(within(cuadro).getByLabelText('Micrófono apagado')).toBeInTheDocument();
+    expect(within(cuadro).getByText('Presentando')).toBeInTheDocument();
+  });
+
+  it('salir mientras presentas pide confirmar y luego apaga todo', async () => {
+    permitirCamaraYPantalla();
+    renderConTiempoReal('/salas/ABCD1234');
+    await screen.findByLabelText(/^Tu video/);
+    fireEvent.click(screen.getByRole('button', { name: 'Compartir pantalla' }));
+    await screen.findByText('Estás presentando.');
+
+    fireEvent.click(screen.getByRole('link', { name: /Salir de la sala/ }));
+    const dialogo = await screen.findByRole('alertdialog', { name: '¿Salir de la sala?' });
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Seguir en la sala' }));
+    expect(screen.getByText('Estás presentando.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('link', { name: /Salir de la sala/ }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Salir' }));
+
+    await waitFor(() => expect(pistaPantalla.readyState).toBe('ended'));
+    await waitFor(() => expect(pistasEntregadas.every((p) => p.readyState === 'ended')).toBe(true));
   });
 });
